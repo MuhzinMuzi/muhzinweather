@@ -1,27 +1,74 @@
 import 'dart:convert';
-
+import 'dart:developer'; 
 import 'package:http/http.dart' as http;
-import 'package:weather_app/Models/weather_model.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:weather_app/Models/weather_model.dart'; 
+
 
 class WeatherServices {
-  final String baseUrl = "https://api.openweathermap.org/data/2.5/weather?";
-    final String weatherUrl = "https://api.openweathermap.org/data/2.5/weather?q={city_name}&appid=e981c4b8535f1b12adcc6f1e13e4fbc5&units=metric";
+  final String apiKey = dotenv.get('API_KEY', fallback: ""); 
+  
+  final String weatherUrl = "https://api.openweathermap.org/data/2.5/weather";
+  final String forecastUrl = "https://api.openweathermap.org/data/2.5/forecast";
+
+  Future<WeatherModel> fetchWeather(String cityName) async {
+    final url = Uri.parse("$weatherUrl?q=${Uri.encodeComponent(cityName)}&appid=$apiKey&units=metric");
+    return _getResponse(url);
+  }
 
 
+  Future<WeatherModel> fetchByLocation(double lat, double lon) async {
+    log("API REQUEST: Fetching current weather for Lat: $lat, Lon: $lon");
+    final url = Uri.parse("$weatherUrl?lat=$lat&lon=$lon&appid=$apiKey&units=metric");
+    return _getResponse(url);
+  }
 
- final apiKey = "e981c4b8535f1b12adcc6f1e13e4fbc5";
- 
+  Future<List<HourlyForecast>> fetchHourlyForecast(double lat, double lon) async {
+    final url = Uri.parse("$forecastUrl?lat=$lat&lon=$lon&appid=$apiKey&units=metric");
 
- Future<WeatherModel> getWeather(String city) async{
-          final response = await http.get(Uri.parse("${baseUrl}q=$city&appid=$apiKey&units=metric"));
-   if (response.statusCode == 200) {
-    // If the server returns an OK response, parse the JSON.
-    return WeatherModel.fromJson(jsonDecode(response.body));
-  } else {
-    // If the server did not return an OK response, throw an exception.
-    throw Exception('Failed to load post');
+    try {
+      final response = await http.get(url).timeout(const Duration(seconds: 15));
+      
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        
+        if (data['list'] != null && data['list'] is List) {
+          final List list = data['list'];
+          return list.take(8).map((item) => HourlyForecast.fromJson(item)).toList();
+        } else {
+          throw Exception('Forecast data is empty or malformed');
+        }
+      } else {
+        throw _handleHttpError(response);
+      }
+    } catch (e) {
+      log("FORECAST ERROR: $e");
+      throw Exception('Strict Forecast Error: $e');
+    }
+  }
+
+  Future<WeatherModel> _getResponse(Uri url) async {
+    try {
+      final response = await http.get(url).timeout(const Duration(seconds: 15));
+      
+      if (response.statusCode == 200) {
+        return WeatherModel.fromJson(jsonDecode(response.body));
+      } else {
+        throw _handleHttpError(response);
+      }
+    } catch (e) {
+      log("WEATHER ERROR: $e");
+      throw Exception('Strict Weather Error: $e');
+    }
+  }
+
+  Exception _handleHttpError(http.Response response) {
+    try {
+      final errorBody = jsonDecode(response.body);
+      final message = errorBody['message'] ?? 'Unknown API Error';
+      return Exception('Code ${response.statusCode}: $message');
+    } catch (_) {
+      return Exception('Network request failed with status: ${response.statusCode}');
+    }
   }
 }
-   
-   }
-
